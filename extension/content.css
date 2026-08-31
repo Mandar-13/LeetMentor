@@ -1,3 +1,4 @@
+/* floating button — bottom-right, always on top of LeetCode's own UI */
 #leetmentor-fab {
   position: fixed;
   bottom: 24px;
@@ -10,10 +11,11 @@
   color: white;
   font-size: 22px;
   cursor: pointer;
-  z-index: 999999;
+  z-index: 999999; /* deliberately huge so we render above anything LeetCode has */
   box-shadow: 0 2px 8px rgba(0,0,0,0.3);
 }
 
+/* the chat panel itself — sits just above the button */
 #leetmentor-sidebar {
   position: fixed;
   bottom: 90px;
@@ -37,6 +39,7 @@
   font-weight: 600;
 }
 
+/* scrollable message list, header/input stay fixed */
 #leetmentor-messages {
   flex: 1;
   overflow-y: auto;
@@ -54,12 +57,14 @@
   line-height: 1.4;
 }
 
+/* user messages: right-aligned, green */
 .leetmentor-user {
   align-self: flex-end;
   background: #2cbb5d;
   color: white;
 }
 
+/* AI messages: left-aligned, gray */
 .leetmentor-assistant {
   align-self: flex-start;
   background: #f0f0f0;

@@ -1,22 +1,23 @@
-require("dotenv").config();
+require("dotenv").config(); // load .env so process.env.GEMINI_API_KEY works
+
 const express = require("express");
 const cors = require("cors");
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const MODEL = "gemini-flash-lite-latest";
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY; // secret key — never sent to the browser
+const MODEL = "gemini-flash-lite-latest"; // alias model, won't break when Google retires a version
 const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
 
-app.use(cors());
-app.use(express.json({ limit: "1mb" }));
+app.use(cors()); // allow the extension (different origin) to call this server
+app.use(express.json({ limit: "1mb" })); // parse incoming JSON into req.body
 
-// Health check — quick way to confirm the server is alive
+// simple check to confirm the server is alive, no Gemini call needed
 app.get("/health", (req, res) => {
   res.json({ status: "ok" });
 });
 
-// Main chat endpoint — expects { messages: [{role: "user"|"model", content: "..."}], problemContext?: string }
+// main proxy endpoint — extension sends the whole conversation here
 app.post("/chat", async (req, res) => {
   try {
     if (!GEMINI_API_KEY) {
@@ -29,12 +30,13 @@ app.post("/chat", async (req, res) => {
       return res.status(400).json({ error: "messages array is required" });
     }
 
-    // Convert our simple {role, content} history into Gemini's {role, parts} format
+    // translate our simple {role, content} shape into Gemini's {role, parts} shape
     const contents = messages.map((m) => ({
       role: m.role === "assistant" ? "model" : "user",
       parts: [{ text: m.content }],
     }));
 
+    // mentor persona + optional problem context, sent separately from the chat itself
     const systemInstruction = {
       parts: [
         {
@@ -47,18 +49,16 @@ app.post("/chat", async (req, res) => {
       ],
     };
 
-        const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000); // 20s max wait
+    // abort the request if Gemini takes longer than 20s, so we never hang forever
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
 
     let response;
     try {
       response = await fetch(`${GEMINI_URL}?key=${GEMINI_API_KEY}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents,
-          systemInstruction,
-        }),
+        body: JSON.stringify({ contents, systemInstruction }),
         signal: controller.signal,
       });
     } finally {
@@ -67,18 +67,20 @@ app.post("/chat", async (req, res) => {
 
     const data = await response.json();
 
+    // Gemini returned an error (bad key, rate limit, overload) — relay it, don't crash
     if (!response.ok) {
       console.error("Gemini API error:", data);
       return res.status(response.status).json({ error: data.error?.message || "Gemini API error" });
     }
 
+    // dig the actual reply text out of Gemini's nested response structure
     const reply = data.candidates?.[0]?.content?.parts?.[0]?.text;
 
     if (!reply) {
       return res.status(502).json({ error: "No reply from Gemini", raw: data });
     }
 
-    res.json({ reply });
+    res.json({ reply }); // clean shape sent back to the extension
   } catch (err) {
     console.error("Server error:", err);
     res.status(500).json({ error: "Internal server error" });
